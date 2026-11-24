@@ -1,138 +1,119 @@
-# TinyDB — Project Plan
+# TinyDB — Shared Project Plan
 
-> **Purpose of this file:** Shared source of truth for future chats about building TinyDB. Read this before suggesting implementation steps. Keep it updated as decisions and milestones change. Explain concepts in separate chats without assuming code is finished.
+**Updated:** 2026-11-22  
+**Current milestone:** M2 — generic pager  
+**Status:** M0 and M1 completed by the user.
 
-## 1. Goal
+> **For every future chat in this project:** Treat this file as the project's implementation guide. Check the current milestone and the user's actual code before suggesting changes. One chat may implement the next milestone; other chats may teach the concepts independently. Mark a milestone complete only after the user confirms its tests pass. This is a learning project, not a production DB.
 
-Build a **small, embedded relational database engine in C** inspired by SQLite. Start with correct persistence and a page-based B+ tree; later add a simple SQL interface, bytecode VM, transactions/WAL, and optional experiments. This is a **learning project**, not production software. Prefer readable code and small incremental changes over elaborate abstractions or exhaustive edge-case handling.
+## 1. The goal
 
-The original PPT is an outline, **not a strict specification**. Its core ideas are: binary database file, fixed-size pages, pager, records/table/cursors, B+ tree index, simplified `CREATE`/`INSERT`/`SELECT`, and benchmarks. We may change or extend them.
+Build a **small, generic, SQLite-inspired embedded relational database in C**. It must eventually support multiple tables and a limited SQL interface such as:
 
-## 2. Working principles (for helpers and future chats)
-
-- **Teach and build incrementally.** Explain *why* a module exists, then implement a small working part, compile, and test before moving on.
-- **Keep complexity controlled:** one process, single writer, fixed-size records initially, no network server, no concurrency/MVCC, no full SQL compliance, no complicated distributed systems.
-- **Don't claim production crash safety** until it is actually implemented and tested. Explicitly note limitations, especially around disk sync and partial writes.
-- Keep public declarations in `include/*.h` and implementations in `src/*.c`.
-- Use standard C (C11) plus POSIX file I/O on Linux (`open`, `pread`, `pwrite`, `fsync`, `close`) when useful.
-- Avoid blindly dumping the entire project at once. Work milestone by milestone; show commands and minimal tests.
-- For new ideas, distinguish **baseline**, **planned**, and **optional/stretch**. Don't quietly expand scope.
-- Preserve on-disk format invariants. Serialize fields explicitly using fixed-width integer types rather than dumping padded `struct`s to disk.
-- Keep this document's **Progress** section current once a milestone is implemented and tested.
-
-## 3. Initial scope
-
-### Baseline features
-
-1. Open/create a `.db` file and persist data across program runs.
-2. Use **4096-byte pages** and a small pager with page-ID-to-file-offset mapping.
-3. Store fixed-schema rows initially (e.g. `id: uint32_t`, `name: fixed-size string`, `age: uint8_t`).
-4. Support insert, primary-key lookup, and full table scan using a cursor.
-5. Implement a **page-based B+ tree** for primary-key indexing (start with leaf pages, add splits and internal nodes).
-6. Add a minimal SQL front-end (`CREATE TABLE`, `INSERT`, `SELECT`, simple `WHERE id = ...`; broader grammar later only if needed).
-7. Compare indexed lookup, table scan, and query-planner choices with honest benchmarks (not just O(log n) vs O(n)).
-
-### Planned after baseline
-
-8. Small **bytecode VM**: parse/plan SQL into instructions (example: `OPEN_TABLE`, `SEEK_EQ`, `READ_ROW`, `RESULT_ROW`, `HALT`). Add `EXPLAIN` to display instructions and `EXPLAIN QUERY PLAN` to display the higher-level access plan.
-9. **Transaction manager under the VM**, with simple transaction APIs. VM may issue `BEGIN_TX`, `COMMIT_TX`, `ROLLBACK_TX` but must not implement storage atomicity by itself.
-10. A **simple WAL/recovery design**, implemented and tested independently of SQL/VM where possible. Avoid claiming full durability until write ordering, sync behavior, and recovery rules are defined.
-
-### Optional experiments (choose only after baseline works)
-
-- **Adaptive query planner:** estimate/select table scan vs B+ tree; compare estimates with actual query cost. An index is *not* universally best when many rows match.
-- **Page prefetch prediction:** last-page or stride predictor in pager/cache; start by measuring prediction accuracy, then try asynchronous prefetch. Compare with Linux page cache/readahead.
-- **Durable jobs:** persist job description, parameters and *transaction-boundary* checkpoints, then resume batches after interruption; don't resume arbitrary partially executed VM instructions. Use WAL-backed atomic updates of data plus checkpoint when possible. Batch-commit jobs are not one atomic million-row transaction.
-- Other choices: LRU vs Clock cache; B+ tree vs hash index; bytecode vs direct execution; more advanced JIT only much later.
-
-## 4. Architecture
-
-```text
-SQL text
-  -> lexer/parser
-  -> query representation / planner
-  -> optional bytecode compiler
-  -> executor / bytecode VM
-  -> table + cursor + B+ tree
-  -> pager / optional buffer cache
-  -> database file
-
-For transactions:
-  VM/executor --begin/commit/rollback--> transaction manager
-  transaction manager --> WAL + pager/storage operations
-
-Optional durable-job layer sits above the VM and stores job progress
-at transaction boundaries, NOT at arbitrary bytecode PCs.
+```sql
+CREATE TABLE students (id INT PRIMARY KEY, name TEXT, age INT);
+CREATE TABLE products (id INT PRIMARY KEY, price INT);
+INSERT INTO students VALUES (101, 'Alice', 19);
+SELECT * FROM students WHERE id = 101;
 ```
 
-### File format (starting proposal)
+**Important decision (2026-11-22):** The student-specific `Student` struct in M1 is **only a teaching prototype**, not our final record/storage API. Future disk pages, indexing, schema handling, and query execution MUST NOT assume student fields or hard-coded table names. We will not implement full SQL compatibility or arbitrary types immediately; start with `INT` and bounded `TEXT`, explicit column metadata and fixed-size encoded fields. Keep the format extensible.
 
-- **Page size:** 4096 bytes.
-- **Page 0:** database header (magic, version, page count, root location and/or schema metadata).
-- **Page 1:** table metadata (if needed).
-- **Pages 2+:** record/leaf/internal tree pages and subsequently free-list pages.
-- Page byte offset = `page_id * 4096`.
-- Format is a design proposal; make one clear decision before implementing it. Use little-endian fixed-width encoding (or document a different choice).
-- Never expose raw disk-page layout as an arbitrary in-memory `struct` dump.
+The original PPT is background/formality, not a strict specification. Core ideas: custom binary DB file, 4096-byte pages, generic table records, pager, cursor, B+ tree, simplified SQL, measurable performance.
 
-## 5. Suggested project layout
+## 2. Design rules
+
+- Teach in **small, compiling, testable steps**. Explain *why*, then give code, build, run, inspect bytes, test persistence.
+- Simple Linux C11 + POSIX interfaces; no server, multi-process concurrency, MVCC, distributed systems, or production-grade error framework.
+- `include/*.h` holds declarations; `src/*.c` holds implementations. Test programs in `tests/`; benchmarks in `benchmarks/`.
+- A single simple **CMakeLists.txt**; no elaborate Makefile.
+- On-disk format is made of explicitly encoded bytes; never write raw padded C structs.
+- Keep **database paging separate from the OS's virtual-memory paging** (related ideas, different implementation layers).
+- Don't treat WAL, `fsync`, process-kill testing, or checkpoints as implemented until verified. A process kill is not a power-failure simulation.
+- Don't prematurely build parser/VM/WAL; complete lower layers first.
+- Don't silently migrate or overwrite old `.db` files. Version and validate the new format.
+
+## 3. Project structure (create files when needed, not all at once)
 
 ```text
 tinydb/
 ├── PLAN.md
 ├── CMakeLists.txt
 ├── include/
-│   ├── pager.h
-│   ├── record.h
-│   ├── table.h
-│   ├── cursor.h
-│   ├── btree.h
-│   ├── parser.h          # later
-│   ├── vm.h              # later
-│   ├── transaction.h     # later
-│   ├── wal.h             # later
-│   ├── cache.h           # optional
-│   ├── optimizer.h       # optional
-│   └── predictor.h       # optional
+│   ├── record.h         # M1 teaching prototype; later replaced
+│   ├── pager.h          # M2
+│   ├── schema.h         # M3
+│   ├── table.h          # M3
+│   ├── cursor.h         # M3
+│   ├── btree.h          # M4
+│   ├── parser.h         # M5
+│   ├── vm.h             # M6
+│   ├── transaction.h    # M7
+│   └── wal.h            # M7
 ├── src/
-│   ├── main.c
-│   ├── pager.c
-│   ├── record.c
-│   ├── table.c
-│   ├── cursor.c
-│   ├── btree.c
-│   ├── parser.c          # later
-│   ├── vm.c              # later
-│   ├── transaction.c     # later
-│   ├── wal.c             # later
-│   ├── cache.c           # optional
-│   ├── optimizer.c       # optional
-│   └── predictor.c       # optional
+│   ├── main.c           # M1 CLI; replaced/expanded later
+│   ├── record.c         # M1 teaching prototype; later replaced
+│   ├── pager.c          # M2
+│   ├── schema.c         # M3
+│   ├── table.c          # M3
+│   ├── cursor.c         # M3
+│   ├── btree.c          # M4
+│   ├── parser.c         # M5
+│   ├── vm.c             # M6
+│   ├── transaction.c    # M7
+│   └── wal.c            # M7
 ├── tests/
+│   └── pager_demo.c     # M2; isolated pager smoke test
 ├── benchmarks/
-└── build/                 # generated; gitignore
+└── build/                # generated; .gitignore
 ```
 
-**Don't create empty source files just to match this tree.** Add each module when its milestone begins.
+## 4. Storage format and layered architecture
 
-## 6. Build system — simple CMake, no handwritten complex Makefile
+```text
+SQL text -> parser / planner -> executor (later VM)
+                                  |
+                           table + cursor
+                                  |
+                              B+ tree
+                                  |
+                        pager / buffer cache
+                                  |
+                        binary database file
 
-The user already has some CMake experience. CMake can generate the underlying Makefiles. Start with a minimal `CMakeLists.txt` and update the source list as files are added:
+Executor/VM chooses transaction boundaries; lower transaction manager
+implements atomicity and WAL. Optional durable jobs live above executor.
+```
+
+**M2 pager rules:**
+- Exactly **4096 bytes per page**; page offset = `page_id * 4096`.
+- **Page 0:** a DB header with magic bytes `TINYDB01` and format version `1`. Don't treat an arbitrary `.db` file as a TinyDB paged file.
+- **Page 1 onward:** allocated pages; schema catalog introduced in M3. Data pages and B+ tree pages later. The pager itself only reads/writes byte arrays, and does **not** know about students, tables, or SQL.
+- File size must be a multiple of 4096; page count can initially be derived from file size. One process only. No `fsync` guarantee yet.
+- **Legacy `students.db` from M1 uses 37-byte flat records and is NOT compatible with M2's format**. Keep it intact; use a fresh `pager_test.db` for M2, and later a new named paged database.
+
+**M3 schema strategy (decide exact offsets before coding):** A persistent catalog records table names, column names, types, widths and primary-key information, plus roots/starting pages. Rows are encoded using the schema, not a `Student` struct. Start with a small maximum number of tables and columns and bounded strings; multi-table support should still be real. Keep any assumptions documented.
+
+## 5. Milestones and checks
+
+- [x] **M0 — Skeleton:** `include/`, `src/`, simple CMake, Git, program builds.
+- [x] **M1 — Learning prototype:** student `id` (4-byte little endian), `age` (1 byte), `name` (32 bytes) = **37-byte** records; `insert` and `get` persist. User verified `xxd` and 111-byte file with IDs 101, 103, 102. **Do not build the final generic schema on this hardcoded struct.**
+- [ ] **M2 — Generic pager:** implement `pager_open`, `pager_read`, `pager_write`, `pager_alloc`, `pager_close` in `src/pager.c` + `include/pager.h`. New paged DB receives header page. Add isolated `tests/pager_demo.c`, build `pager_demo` with simple CMake target; existing `tinydb` M1 CLI can remain unchanged. Test two page writes, reopen/read, size = 3×4096, verify offsets and header with `xxd`.
+- [ ] **M3 — Schema, tables, cursors:** M3a persistent table catalog & schema; M3b generic fixed-width row encoding and storage across data pages; M3c cursor full scan and multi-page inserts. `CREATE TABLE` syntax can be added in M5, but lower-level C APIs must support multiple schemas/tables now. Test reopen and 2+ distinct tables.
+- [ ] **M4 — B+ tree:** indexed integer primary key, leaf/internal page encodings, leaf splits, internal/root splits, range-friendly leaf links. Prefer a simple documented mapping key -> record location (or leaf-stored rows, decide before coding). Test numerous keys, tree integrity, reopen.
+- [ ] **M5 — Minimal SQL:** `CREATE TABLE`, `INSERT INTO`, `SELECT *`, and `SELECT ... WHERE id = N`, with table names/schema information from the catalog. Minimal lexer/parser and direct execution first. `UPDATE`, `DELETE`, range queries only after baseline if desired.
+- [ ] **M6 — Bytecode VM + `EXPLAIN`:** instruction program/VM for the already-working SQL subset. `EXPLAIN` displays VM opcodes; `EXPLAIN QUERY PLAN` displays chosen high-level access strategy. Benchmark VM vs direct executor if desired.
+- [ ] **M7 — Transactions + WAL:** lower-level transaction manager controls atomicity/durability/recovery; VM may call `BEGIN_TX`, `COMMIT_TX`, `ROLLBACK_TX` without implementing WAL itself. Define log rules, ordering and sync first; test interrupted transactions and recovery. Don't claim power-loss safety without testing it.
+- [ ] **M8 — Benchmarks / one experiment:** choose adaptive scan-vs-index planning, a stride page-prefetch predictor, or WAL-backed durable jobs. Track measurable outcomes; avoid implementing all at once.
+
+## 6. CMake: keep it simple
+
+At M1, `tinydb` compiles `src/main.c src/record.c`. At M2, **add a separate pager test executable** without changing the old prototype:
 
 ```cmake
-cmake_minimum_required(VERSION 3.16)
-project(tinydb C)
-set(CMAKE_C_STANDARD 11)
-set(CMAKE_C_STANDARD_REQUIRED ON)
-
-add_executable(tinydb
-    src/main.c
-    src/pager.c
-    src/record.c
-    # Add more .c files when implemented
-)
-target_include_directories(tinydb PRIVATE include)
-target_compile_options(tinydb PRIVATE -Wall -Wextra -Wpedantic -g)
+add_executable(pager_demo tests/pager_demo.c src/pager.c)
+target_include_directories(pager_demo PRIVATE include)
+target_compile_options(pager_demo PRIVATE -Wall -Wextra -Wpedantic -g)
 ```
 
 Commands:
@@ -140,73 +121,19 @@ Commands:
 ```sh
 cmake -S . -B build
 cmake --build build
-./build/tinydb students.db
+./build/pager_demo pager_test.db
 ```
 
-For a tiny one-file prototype, plain `gcc` is also fine. **No need to learn advanced Make syntax.** Later add separate test executables using CMake as needed.
+Later, factor common files into a library if doing so actually simplifies linking. Do not introduce complicated CMake abstractions now.
 
-## 7. Milestones and acceptance tests
+## 7. Future experiments / key ideas
 
-**M0 — Skeleton/build**
-- Create `include/`, `src/`, `tests/`, `benchmarks/`, minimal CMake; compile hello-world CLI.
-- Pass: `cmake -S . -B build && cmake --build build` succeeds.
+- Index vs scan is about **query selectivity, cache effects and planning**, not proving B+ trees universally faster.
+- Pager prediction: initially **measure** last-page/stride prediction accuracy; real prefetch requires overlapping I/O and should be compared with Linux readahead.
+- SQL bytecode and query plans differ: SQLite-like `EXPLAIN` may display opcodes; `EXPLAIN QUERY PLAN` summarizes the strategy.
+- WAL is for durable database **state**; a durable command/job queue is for resuming **work**. Persisting a VM instruction pointer alone does not make updates crash safe. For batch jobs, make data changes and progress checkpoints atomic within one transaction.
+- Optional: buffer cache, hash vs B+ tree index, VM dispatch alternatives, much later native-code/JIT queries.
 
-**M1 — Records and persistence (without SQL)**
-- Define fixed row schema; encode/decode row to bytes; open/create DB; insert/read records.
-- Pass: write two records, exit, reopen and verify exact values.
+## 8. Instructions to future assistants
 
-**M2 — Pager and page layout**
-- Add page-size constant, header page, `pager_read`/`pager_write`; allocate/track pages.
-- Pass: write/read distinct pages, reopen, verify no page overlap and correct offsets.
-
-**M3 — Tables and cursors**
-- Pack rows into data pages; scan via cursor; handle crossing page boundaries.
-- Pass: insert more rows than fit in one page; full scan returns all in correct order (or explicitly defined order).
-
-**M4 — B+ tree**
-- Primary key -> row location (or use leaf-held records; choose one scheme and document it), leaf search/insert, splits, internal nodes, root splits.
-- Pass: insert enough keys to cause multiple splits and verify lookup for every key, including after reopen. Check sorted leaves and tree invariants.
-
-**M5 — Minimal SQL**
-- Lexer/parser and executor for selected statements; good error messages are helpful but don't implement a full SQL grammar.
-- Pass: `CREATE TABLE`, `INSERT`, `SELECT *`, `SELECT ... WHERE id = N` work after reopen.
-
-**M6 — VM + explain**
-- Introduce instruction enum/program/cursor and interpreter; `EXPLAIN` outputs bytecode, `EXPLAIN QUERY PLAN` outputs chosen strategy. Start only after direct execution works.
-- Pass: same SQL results via VM and direct executor on test data.
-
-**M7 — Transactions + WAL + restart**
-- Transaction begin/write/commit/rollback through a lower-level transaction manager. Define WAL records and recovery order before coding.
-- Pass: process-kill tests at controlled points recover committed changes, don't expose partial uncommitted changes. Note `SIGKILL` is not a full power-loss test.
-
-**M8 — Benchmarks + ONE optional extension**
-- Test different table sizes, cache sizes and selectivities; collect latency and page-access counters. Implement either adaptive planning, stride prefetch, or durable jobs (not all at once).
-- Pass: reproducible benchmark command, results and limitations documented.
-
-## 8. Important design decisions / pitfalls
-
-- B+ tree vs linear scan is a **baseline demonstration**; a better experiment is when an optimizer should choose the index versus a scan.
-- SQLite-style `EXPLAIN` can display low-level VM bytecode; `EXPLAIN QUERY PLAN` is a higher-level plan. These are related, not identical.
-- Persisting a VM instruction pointer is **not crash-safe transaction recovery**: a crash may occur between data mutation and saving the instruction checkpoint.
-- **WAL** protects database state; a **durable job queue** resumes work. They solve different problems.
-- Durable jobs should checkpoint **within the same database transaction as the work completed**, or operations must be safely retryable.
-- Start with single-process access and simple assumptions; document what isn't supported.
-- Keep tests quick and inspectable; Python or a tiny C test program may be used to verify on-disk output.
-
-## 9. Progress (update this in future chats)
-
-- [ ] M0 Skeleton/build
-- [ ] M1 Records/persistence
-- [ ] M2 Pager
-- [ ] M3 Tables/cursors
-- [ ] M4 B+ tree
-- [ ] M5 SQL front-end
-- [ ] M6 VM/EXPLAIN
-- [ ] M7 Transactions/WAL
-- [ ] M8 Benchmarks/optional extension
-
-**Current next step:** M0. Set up the repository and minimal CMake build, then implement fixed-size record serialization and disk persistence (M1). Do not start WAL, prediction or JIT yet.
-
-## 10. Guidance for future chat sessions
-
-When asked to **build**, first identify the current milestone and give the next small implementation task, code and commands. When asked to **teach**, explain the underlying concepts (OS paging vs DB paging, B+ tree nodes/splits, bytecode VMs, WAL, etc.) without modifying scope or presuming completion. When debugging, ask for the relevant small code snippet/error or inspect provided files and reason from actual project code. Update this plan whenever the real code diverges from it.
+When implementing: identify current confirmed milestone; make **one understandable step** with `include/` and `src/` split, code + commands + expected output. Keep already-working code unless there's a reason to migrate it. When explaining concepts, use the current module as the example. When debugging, use pasted actual code/error rather than guessing. When milestones advance, update both `Progress` and `Current milestone` in this file, and make the updated version available to the user for attachment to Project Sources. **A local/downloaded file or Library copy does not automatically modify Project Sources; don't claim it does.**
