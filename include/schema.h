@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 #define SCHEMA_NAME_SIZE 32
-#define MAX_COLUMNS *
+#define MAX_COLUMNS 8
 
 #define COL_INT 1
 #define COL_TEXT 2
