@@ -14,3 +14,15 @@ target_include_directories(pager_demo PRIVATE include)
 target_compile_options(pager_demo PRIVATE
     -Wall -Wextra -Wpedantic -g
 )
+
+add_executable(catalog_demo
+    tests/catalog_demo.c
+    src/pager.c
+    src/schema.c
+)
+
+target_include_directories(catalog_demo PRIVATE include)
+
+target_compile_options(catalog_demo PRIVATE
+    -Wall -Wextra -Wpedantic -g
+)
