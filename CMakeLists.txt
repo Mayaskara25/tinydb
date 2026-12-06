@@ -53,3 +53,17 @@ target_include_directories(cursor_demo PRIVATE include)
 target_compile_options(cursor_demo PRIVATE
     -Wall -Wextra -Wpedantic -g
 )
+
+add_executable(btree_demo
+    tests/btree_demo.c
+    src/pager.c
+    src/schema.c
+    src/table.c
+    src/btree.c
+)
+
+target_include_directories(btree_demo PRIVATE include)
+
+target_compile_options(btree_demo PRIVATE
+    -Wall -Wextra -Wpedantic -g
+)
