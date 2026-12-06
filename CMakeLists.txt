@@ -26,3 +26,16 @@ target_include_directories(catalog_demo PRIVATE include)
 target_compile_options(catalog_demo PRIVATE
     -Wall -Wextra -Wpedantic -g
 )
+
+add_executable(table_demo
+    tests/table_demo.c
+    src/pager.c
+    src/schema.c
+    src/table.c
+)
+
+target_include_directories(table_demo PRIVATE include)
+
+target_compile_options(table_demo PRIVATE
+    -Wall -Wextra -Wpedantic -g
+)
