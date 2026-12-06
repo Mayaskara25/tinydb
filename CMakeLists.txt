@@ -100,3 +100,22 @@ target_include_directories(vm_demo PRIVATE include)
 target_compile_options(vm_demo PRIVATE
     -Wall -Wextra -Wpedantic -g
 )
+
+add_executable(tx_demo
+    tests/tx_demo.c
+    src/pager.c
+    src/schema.c
+    src/table.c
+    src/cursor.c
+    src/btree.c
+    src/parser.c
+    src/vm.c
+    src/wal.c
+    src/transaction.c
+)
+
+target_include_directories(tx_demo PRIVATE include)
+
+target_compile_options(tx_demo PRIVATE
+    -Wall -Wextra -Wpedantic -g
+)
