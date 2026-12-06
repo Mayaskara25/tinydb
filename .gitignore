@@ -3,3 +3,7 @@ build/
 *.db-wal
 *.db-journal
 *.o
+
+# Reports
+MiniDB Report.docx
+MiniDB Report - TinyDB.docx
