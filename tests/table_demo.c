@@ -47,9 +47,9 @@ int main(int argc, char *argv[]) {
     Row p1 = { 2, { value_int(501), value_int(250) } };
 
     RowLocation loc_s1, loc_s2, loc_p1;
-    assert(table_insert_row(&pager, &students, &s1, &loc_s1) == 0);
-    assert(table_insert_row(&pager, &students, &s2, &loc_s2) == 0);
-    assert(table_insert_row(&pager, &products, &p1, &loc_p1) == 0);
+    assert(table_insert_row(&pager, &students, &s1, &loc_s1) == TABLE_OK);
+    assert(table_insert_row(&pager, &students, &s2, &loc_s2) == TABLE_OK);
+    assert(table_insert_row(&pager, &products, &p1, &loc_p1) == TABLE_OK);
 
     /* Students and products should live on separate data pages */
     assert(loc_s1.page_id == loc_s2.page_id);
@@ -59,11 +59,15 @@ int main(int argc, char *argv[]) {
 
     /* 3. Type mismatch must be rejected cleanly */
     Row bad_row = { 2, { value_text("not_an_int"), value_int(10) } };
-    assert(table_insert_row(&pager, &products, &bad_row, NULL) != 0);
+    assert(table_insert_row(&pager, &products, &bad_row, NULL) == TABLE_ERR);
+
+    /* 4. Delete Alice (slot 0); Bob (slot 1) must stay at slot 1 unshifted */
+    assert(table_delete_row(&pager, &students, loc_s1) == TABLE_OK);
+    assert(table_delete_row(&pager, &students, loc_s1) == TABLE_ERR_DELETED);
 
     pager_close(&pager);
 
-    /* 4. Reopen DB and read back all rows by location */
+    /* 5. Reopen DB and verify tombstone + remaining rows persisted */
     assert(pager_open(&pager, db_path) == 0);
     assert(catalog_open(&pager) == CATALOG_OK);
 
@@ -72,21 +76,20 @@ int main(int argc, char *argv[]) {
     assert(catalog_find(&pager, "products", &loaded_products) == CATALOG_OK);
 
     Row out;
-    assert(table_read_row(&pager, &loaded_students, loc_s1, &out) == 0);
-    assert(out.values[0].int_val == 101);
-    assert(strcmp(out.values[1].text_val, "Alice") == 0);
-    assert(out.values[2].int_val == 19);
+    /* Deleted row returns TABLE_ERR_DELETED */
+    assert(table_read_row(&pager, &loaded_students, loc_s1, &out) == TABLE_ERR_DELETED);
 
-    assert(table_read_row(&pager, &loaded_students, loc_s2, &out) == 0);
+    /* Bob is still readable at his original RowLocation */
+    assert(table_read_row(&pager, &loaded_students, loc_s2, &out) == TABLE_OK);
     assert(out.values[0].int_val == 102);
     assert(strcmp(out.values[1].text_val, "Bob") == 0);
     assert(out.values[2].int_val == 21);
 
-    assert(table_read_row(&pager, &loaded_products, loc_p1, &out) == 0);
+    assert(table_read_row(&pager, &loaded_products, loc_p1, &out) == TABLE_OK);
     assert(out.values[0].int_val == 501);
     assert(out.values[1].int_val == 250);
 
     pager_close(&pager);
-    printf("All M3b table row encoding & data page tests passed!\n");
+    printf("All M3b table row encoding, data page & delete tests passed!\n");
     return 0;
 }

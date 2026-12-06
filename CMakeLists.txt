@@ -39,3 +39,17 @@ target_include_directories(table_demo PRIVATE include)
 target_compile_options(table_demo PRIVATE
     -Wall -Wextra -Wpedantic -g
 )
+
+add_executable(cursor_demo
+    tests/cursor_demo.c
+    src/pager.c
+    src/schema.c
+    src/table.c
+    src/cursor.c
+)
+
+target_include_directories(cursor_demo PRIVATE include)
+
+target_compile_options(cursor_demo PRIVATE
+    -Wall -Wextra -Wpedantic -g
+)

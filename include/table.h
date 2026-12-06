@@ -9,6 +9,15 @@
 #define DATA_PAGE_HEADER_SIZE 16
 #define DATA_PAGE_PAYLOAD     (PAGE_SIZE - DATA_PAGE_HEADER_SIZE)
 
+/* Per-slot tombstone flag (byte 0 of every row slot on a data page) */
+#define SLOT_DELETED          0
+#define SLOT_ACTIVE           1
+
+/* Table operation status codes */
+#define TABLE_OK              0
+#define TABLE_ERR            -1
+#define TABLE_ERR_DELETED    -2
+
 /* A single typed cell value inside a row */
 typedef struct {
     uint8_t type; /* COL_INT or COL_TEXT */
@@ -31,6 +40,9 @@ typedef struct {
 /* Convenience helpers to construct Value structs cleanly */
 Value value_int(int32_t num);
 Value value_text(const char *str);
+
+/* Total bytes per slot on a data page: 1 status byte + encoded row bytes. */
+uint32_t table_slot_size(const TableSchema *schema);
 
 /* Encode a generic Row into fixed-width little-endian bytes according to `schema`. */
 int row_encode(const TableSchema *schema, const Row *row, uint8_t *out_bytes);
@@ -55,10 +67,21 @@ int table_insert_row(Pager *pager,
                      const Row *row,
                      RowLocation *out_loc);
 
-/* Read a single row directly from a known (page_id, slot_index). */
+/*
+ * Read a single row directly from a known (page_id, slot_index).
+ * Returns TABLE_OK (0), TABLE_ERR_DELETED (-2) if deleted, or TABLE_ERR (-1).
+ */
 int table_read_row(Pager *pager,
                    const TableSchema *schema,
                    RowLocation loc,
                    Row *out_row);
+
+/*
+ * Mark the row at `loc` as deleted using its 1-byte tombstone flag.
+ * Does NOT shift other rows, so existing RowLocations remain valid.
+ */
+int table_delete_row(Pager *pager,
+                     const TableSchema *schema,
+                     RowLocation loc);
 
 #endif
