@@ -83,3 +83,20 @@ target_include_directories(sql_demo PRIVATE include)
 target_compile_options(sql_demo PRIVATE
     -Wall -Wextra -Wpedantic -g
 )
+
+add_executable(vm_demo
+    tests/vm_demo.c
+    src/pager.c
+    src/schema.c
+    src/table.c
+    src/cursor.c
+    src/btree.c
+    src/parser.c
+    src/vm.c
+)
+
+target_include_directories(vm_demo PRIVATE include)
+
+target_compile_options(vm_demo PRIVATE
+    -Wall -Wextra -Wpedantic -g
+)
