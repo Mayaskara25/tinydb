@@ -119,3 +119,41 @@ target_include_directories(tx_demo PRIVATE include)
 target_compile_options(tx_demo PRIVATE
     -Wall -Wextra -Wpedantic -g
 )
+
+add_executable(tinydb
+    src/main.c
+    src/pager.c
+    src/schema.c
+    src/table.c
+    src/cursor.c
+    src/btree.c
+    src/parser.c
+    src/vm.c
+    src/wal.c
+    src/transaction.c
+)
+
+target_include_directories(tinydb PRIVATE include)
+
+target_compile_options(tinydb PRIVATE
+    -Wall -Wextra -Wpedantic -g
+)
+
+add_executable(scan_vs_index_bench
+    benchmarks/scan_vs_index_bench.c
+    src/pager.c
+    src/schema.c
+    src/table.c
+    src/cursor.c
+    src/btree.c
+    src/parser.c
+    src/vm.c
+    src/wal.c
+    src/transaction.c
+)
+
+target_include_directories(scan_vs_index_bench PRIVATE include)
+
+target_compile_options(scan_vs_index_bench PRIVATE
+    -Wall -Wextra -Wpedantic -g
+)

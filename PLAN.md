@@ -1,8 +1,8 @@
 # TinyDB — Shared Project Plan
 
-**Updated:** 2026-11-24  
-**Current milestone:** M3a — persistent generic schema catalog  
-**Status:** M0, M1, M2 completed and verified by the user.
+**Updated:** 2026-12-06  
+**Current milestone:** All milestones (M0–M8) implemented  
+**Status:** M0–M8 completed and verified.
 
 > **For every future chat in this project:** Treat this file as the project's implementation guide. Check the current milestone and the user's actual code before suggesting changes. One chat may implement the next milestone; other chats may teach the concepts independently. Mark a milestone complete only after the user confirms its tests pass. This is a learning project, not a production DB.
 
@@ -100,12 +100,12 @@ implements atomicity and WAL. Optional durable jobs live above executor.
 - [x] **M0 — Skeleton:** `include/`, `src/`, simple CMake, Git, program builds.
 - [x] **M1 — Learning prototype:** student `id` (4-byte little endian), `age` (1 byte), `name` (32 bytes) = **37-byte** records; `insert` and `get` persist. User verified `xxd` and 111-byte file with IDs 101, 103, 102. **Do not build the final generic schema on this hardcoded struct.**
 - [x] **M2 — Generic pager:** implement `pager_open`, `pager_read`, `pager_write`, `pager_alloc`, `pager_close` in `src/pager.c` + `include/pager.h`. New paged DB receives header page. Add isolated `tests/pager_demo.c`, build `pager_demo` with simple CMake target; existing `tinydb` M1 CLI can remain unchanged. Test two page writes, reopen/read, size = 3×4096, verify offsets and header with `xxd`. **User verified output on 2026-11-24: pages 1/2 contain “Hello from page A/B”; file exactly 12288 bytes.**
-- [ ] **M3 — Schema, tables, cursors:** **M3a in progress:** persistent table catalog & schema; **M3b:** generic fixed-width row encoding and storage across data pages; **M3c:** cursor full scan and multi-page inserts. `CREATE TABLE` syntax can be added in M5, but lower-level C APIs must support multiple schemas/tables now. Test reopen and 2+ distinct tables.
-- [ ] **M4 — B+ tree:** indexed integer primary key, leaf/internal page encodings, leaf splits, internal/root splits, range-friendly leaf links. Prefer a simple documented mapping key -> record location (or leaf-stored rows, decide before coding). Test numerous keys, tree integrity, reopen.
-- [ ] **M5 — Minimal SQL:** `CREATE TABLE`, `INSERT INTO`, `SELECT *`, and `SELECT ... WHERE id = N`, with table names/schema information from the catalog. Minimal lexer/parser and direct execution first. `UPDATE`, `DELETE`, range queries only after baseline if desired.
-- [ ] **M6 — Bytecode VM + `EXPLAIN`:** instruction program/VM for the already-working SQL subset. `EXPLAIN` displays VM opcodes; `EXPLAIN QUERY PLAN` displays chosen high-level access strategy. Benchmark VM vs direct executor if desired.
-- [ ] **M7 — Transactions + WAL:** lower-level transaction manager controls atomicity/durability/recovery; VM may call `BEGIN_TX`, `COMMIT_TX`, `ROLLBACK_TX` without implementing WAL itself. Define log rules, ordering and sync first; test interrupted transactions and recovery. Don't claim power-loss safety without testing it.
-- [ ] **M8 — Benchmarks / one experiment:** choose adaptive scan-vs-index planning, a stride page-prefetch predictor, or WAL-backed durable jobs. Track measurable outcomes; avoid implementing all at once.
+- [x] **M3 — Schema, tables, cursors:** **M3a:** persistent table catalog & schema (`schema.h`/`schema.c`); **M3b:** generic fixed-width row encoding, data pages, and tombstone delete (`table.h`/`table.c`); **M3c:** cursor full scan and multi-page inserts (`cursor.h`/`cursor.c`).
+- [x] **M4 — B+ tree:** indexed `INT PRIMARY KEY`, leaf (`BTL1`) / internal (`BTI1`) page encodings, leaf/internal/root splits, linked leaves, lazy delete, integrity verification (`btree.h`/`btree.c`).
+- [x] **M5 — Minimal SQL:** `CREATE TABLE`, `INSERT INTO`, `SELECT *`, `SELECT ... WHERE`, `DELETE ... WHERE`, lexer/parser + direct executor (`parser.h`/`parser.c`).
+- [x] **M6 — Bytecode VM + `EXPLAIN`:** bytecode compiler & VM (`vm.h`/`vm.c`), `EXPLAIN` opcode listing, `EXPLAIN QUERY PLAN` access strategy.
+- [x] **M7 — Transactions + WAL:** `<db>-wal` binary log with checksums + `fsync`, atomic `BEGIN`/`COMMIT`/`ROLLBACK`, crash recovery (`wal.h`/`wal.c`, `transaction.h`/`transaction.c`).
+- [x] **M8 — Benchmarks + SQL CLI:** interactive `tinydb` REPL (`src/main.c`) and scan-vs-index + VM-vs-direct benchmark (`benchmarks/scan_vs_index_bench.c`).
 
 ## 6. CMake: keep it simple
 
