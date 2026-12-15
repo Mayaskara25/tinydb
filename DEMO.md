@@ -12,6 +12,21 @@ Builds all modules, demos, CLI, and benchmark with `-Wall -Wextra -Wpedantic -g`
 cmake -S . -B build && cmake --build build --clean-first
 ```
 
+### Windows
+
+Builds natively with MSVC (Visual Studio 2019+ / Build Tools) or MinGW-w64; the
+file I/O goes through `include/platform.h`. From a *Developer PowerShell*:
+
+```powershell
+cmake -S . -B build
+cmake --build build --config Debug
+.\build\Debug\tinydb.exe demo.db
+```
+
+With the Visual Studio generator, executables land in `build\Debug\` (or
+`build\Release\`), so replace `./build/<name>` below with `.\build\Debug\<name>.exe`.
+With MinGW (`cmake -S . -B build -G "MinGW Makefiles"`) or Ninja they stay in `build\`.
+
 ---
 
 ## 2. Interactive SQL CLI (Multiple Tables, CRUD, `DELETE`, Transactions)

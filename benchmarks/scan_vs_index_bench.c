@@ -3,6 +3,7 @@
 #include "cursor.h"
 #include "pager.h"
 #include "parser.h"
+#include "platform.h"
 #include "schema.h"
 #include "table.h"
 #include "transaction.h"
@@ -12,11 +13,7 @@
 #include <string.h>
 #include <time.h>
 
-static double now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
-}
+static double now_ms(void) { return tdb_now_ms(); }
 
 static Column make_column(const char *name, uint8_t type, uint8_t is_pk) {
     Column col;

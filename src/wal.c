@@ -1,11 +1,9 @@
 #define _POSIX_C_SOURCE 200809L
 #include "wal.h"
-#include <fcntl.h>
+#include "platform.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 /*
  * On-disk layout of <db>-wal:
@@ -68,7 +66,7 @@ static int write_wal_header(int fd) {
     memcpy(hdr, WAL_MAGIC, 4);
     write_u32_le(hdr + 4, WAL_VERSION);
     write_u32_le(hdr + 8, PAGE_SIZE);
-    if (pwrite(fd, hdr, WAL_HEADER_SIZE, 0) != WAL_HEADER_SIZE) {
+    if (tdb_pwrite(fd, hdr, WAL_HEADER_SIZE, 0) != WAL_HEADER_SIZE) {
         return -1;
     }
     return 0;
@@ -80,29 +78,29 @@ int wal_open(Wal *wal, const char *db_path) {
     memset(wal, 0, sizeof(*wal));
     snprintf(wal->path, sizeof(wal->path), "%s-wal", db_path);
 
-    wal->fd = open(wal->path, O_RDWR | O_CREAT, 0644);
+    wal->fd = tdb_open_rw(wal->path);
     if (wal->fd < 0) return -1;
 
-    struct stat st;
-    if (fstat(wal->fd, &st) < 0) {
-        close(wal->fd);
+    tdb_off_t size = tdb_file_size(wal->fd);
+    if (size < 0) {
+        tdb_close(wal->fd);
         wal->fd = -1;
         return -1;
     }
 
-    if (st.st_size == 0) {
+    if (size == 0) {
         if (write_wal_header(wal->fd) != 0) {
-            close(wal->fd);
+            tdb_close(wal->fd);
             wal->fd = -1;
             return -1;
         }
         return 0;
     }
 
-    if (st.st_size < WAL_HEADER_SIZE) {
+    if (size < WAL_HEADER_SIZE) {
         /* Truncated header from a crash before first write: reinitialize */
         if (wal_reset(wal) != 0) {
-            close(wal->fd);
+            tdb_close(wal->fd);
             wal->fd = -1;
             return -1;
         }
@@ -110,11 +108,11 @@ int wal_open(Wal *wal, const char *db_path) {
     }
 
     uint8_t hdr[WAL_HEADER_SIZE];
-    if (pread(wal->fd, hdr, WAL_HEADER_SIZE, 0) != WAL_HEADER_SIZE ||
+    if (tdb_pread(wal->fd, hdr, WAL_HEADER_SIZE, 0) != WAL_HEADER_SIZE ||
         memcmp(hdr, WAL_MAGIC, 4) != 0 ||
         read_u32_le(hdr + 4) != WAL_VERSION ||
         read_u32_le(hdr + 8) != PAGE_SIZE) {
-        close(wal->fd);
+        tdb_close(wal->fd);
         wal->fd = -1;
         return -1;
     }
@@ -124,7 +122,7 @@ int wal_open(Wal *wal, const char *db_path) {
 
 void wal_close(Wal *wal) {
     if (wal != NULL && wal->fd >= 0) {
-        close(wal->fd);
+        tdb_close(wal->fd);
         wal->fd = -1;
     }
 }
@@ -140,13 +138,13 @@ int wal_append_page(Wal *wal, uint32_t tx_id, uint32_t page_id, const uint8_t pa
     uint32_t checksum = compute_record_checksum(rec_hdr, page, PAGE_SIZE);
     write_u32_le(rec_hdr + 12, checksum);
 
-    off_t end = lseek(wal->fd, 0, SEEK_END);
+    tdb_off_t end = tdb_file_size(wal->fd);
     if (end < 0) return -1;
 
-    if (pwrite(wal->fd, rec_hdr, WAL_REC_HEADER_SIZE, end) != WAL_REC_HEADER_SIZE) {
+    if (tdb_pwrite(wal->fd, rec_hdr, WAL_REC_HEADER_SIZE, end) != WAL_REC_HEADER_SIZE) {
         return -1;
     }
-    if (pwrite(wal->fd, page, PAGE_SIZE, end + WAL_REC_HEADER_SIZE) != PAGE_SIZE) {
+    if (tdb_pwrite(wal->fd, page, PAGE_SIZE, end + WAL_REC_HEADER_SIZE) != PAGE_SIZE) {
         return -1;
     }
     return 0;
@@ -163,10 +161,10 @@ int wal_append_commit(Wal *wal, uint32_t tx_id, uint32_t final_page_count) {
     uint32_t checksum = compute_record_checksum(rec_hdr, NULL, 0);
     write_u32_le(rec_hdr + 12, checksum);
 
-    off_t end = lseek(wal->fd, 0, SEEK_END);
+    tdb_off_t end = tdb_file_size(wal->fd);
     if (end < 0) return -1;
 
-    if (pwrite(wal->fd, rec_hdr, WAL_REC_HEADER_SIZE, end) != WAL_REC_HEADER_SIZE) {
+    if (tdb_pwrite(wal->fd, rec_hdr, WAL_REC_HEADER_SIZE, end) != WAL_REC_HEADER_SIZE) {
         return -1;
     }
     return wal_sync(wal);
@@ -174,12 +172,12 @@ int wal_append_commit(Wal *wal, uint32_t tx_id, uint32_t final_page_count) {
 
 int wal_sync(Wal *wal) {
     if (wal == NULL || wal->fd < 0) return -1;
-    return fsync(wal->fd);
+    return tdb_fsync(wal->fd);
 }
 
 int wal_reset(Wal *wal) {
     if (wal == NULL || wal->fd < 0) return -1;
-    if (ftruncate(wal->fd, 0) != 0) return -1;
+    if (tdb_truncate(wal->fd, 0) != 0) return -1;
     if (write_wal_header(wal->fd) != 0) return -1;
     return wal_sync(wal);
 }
@@ -195,9 +193,9 @@ int wal_recover(Wal *wal, Pager *pager, int *out_recovered_tx) {
     if (wal == NULL || wal->fd < 0 || pager == NULL) return -1;
     if (out_recovered_tx != NULL) *out_recovered_tx = 0;
 
-    struct stat st;
-    if (fstat(wal->fd, &st) < 0) return -1;
-    if (st.st_size <= WAL_HEADER_SIZE) {
+    tdb_off_t size = tdb_file_size(wal->fd);
+    if (size < 0) return -1;
+    if (size <= WAL_HEADER_SIZE) {
         return 0; /* Empty WAL, nothing to recover */
     }
 
@@ -207,10 +205,10 @@ int wal_recover(Wal *wal, Pager *pager, int *out_recovered_tx) {
     size_t frame_cap = 0;
     int recovered_tx = 0;
 
-    off_t offset = WAL_HEADER_SIZE;
-    while (offset + WAL_REC_HEADER_SIZE <= st.st_size) {
+    tdb_off_t offset = WAL_HEADER_SIZE;
+    while (offset + WAL_REC_HEADER_SIZE <= size) {
         uint8_t rec_hdr[WAL_REC_HEADER_SIZE];
-        if (pread(wal->fd, rec_hdr, WAL_REC_HEADER_SIZE, offset) != WAL_REC_HEADER_SIZE) {
+        if (tdb_pread(wal->fd, rec_hdr, WAL_REC_HEADER_SIZE, offset) != WAL_REC_HEADER_SIZE) {
             break;
         }
 
@@ -220,7 +218,7 @@ int wal_recover(Wal *wal, Pager *pager, int *out_recovered_tx) {
         uint32_t stored_crc = read_u32_le(rec_hdr + 12);
 
         if (rec_type == WAL_REC_PAGE) {
-            if (offset + WAL_REC_HEADER_SIZE + PAGE_SIZE > st.st_size) {
+            if (offset + WAL_REC_HEADER_SIZE + PAGE_SIZE > size) {
                 break; /* Torn/incomplete page write at tail -> stop */
             }
 
@@ -238,7 +236,7 @@ int wal_recover(Wal *wal, Pager *pager, int *out_recovered_tx) {
             PendingFrame *f = &frames[frame_count];
             f->tx_id = tx_id;
             f->page_id = arg;
-            if (pread(wal->fd, f->data, PAGE_SIZE, offset + WAL_REC_HEADER_SIZE) != PAGE_SIZE) {
+            if (tdb_pread(wal->fd, f->data, PAGE_SIZE, offset + WAL_REC_HEADER_SIZE) != PAGE_SIZE) {
                 break;
             }
 
